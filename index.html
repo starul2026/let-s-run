@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>네온 레이스 선착순 추첨기</title>
+    <!-- Tailwind CSS for layout and basic styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Matter.js for 2D physics -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Jua&family=Orbit&display=swap');
+
+        body {
+            font-family: 'Orbit', sans-serif;
+            background-color: #050505;
+            color: #fff;
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* Neon UI Styles */
+        .neon-border {
+            border: 2px solid #0ff;
+            box-shadow: 0 0 10px #0ff, inset 0 0 10px #0ff;
+        }
+        
+        .neon-text-blue {
+            color: #0ff;
+            text-shadow: 0 0 5px #0ff, 0 0 10px #0ff, 0 0 20px #0ff;
+        }
+
+        .neon-text-pink {
+            color: #f0f;
+            text-shadow: 0 0 5px #f0f, 0 0 10px #f0f, 0 0 20px #f0f;
+        }
+
+        .neon-button {
+            background-color: transparent;
+            color: #0f0;
+            border: 2px solid #0f0;
+            box-shadow: 0 0 10px #0f0, inset 0 0 5px #0f0;
+            transition: all 0.3s ease;
+        }
+        .neon-button:hover {
+            background-color: #0f0;
+            color: #000;
+            box-shadow: 0 0 20px #0f0, inset 0 0 10px #0f0;
+        }
+
+        .neon-button-pink {
+            color: #f0f;
+            border-color: #f0f;
+            box-shadow: 0 0 10px #f0f, inset 0 0 5px #f0f;
+            transition: all 0.3s ease;
+        }
+        .neon-button-pink:hover {
+            background-color: #f0f;
+            color: #000;
+            box-shadow: 0 0 20px #f0f, inset 0 0 10px #f0f;
+        }
+
+        .neon-button-red {
+            color: #f00;
+            border-color: #f00;
+            background-color: transparent;
+            box-shadow: 0 0 10px #f00, inset 0 0 5px #f00;
+            transition: all 0.3s ease;
+        }
+        .neon-button-red:hover {
+            background-color: #f00;
+            color: #000;
+            box-shadow: 0 0 20px #f00, inset 0 0 10px #f00;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #111; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #0ff; 
+            border-radius: 4px;
+            box-shadow: 0 0 5px #0ff;
+        }
+
+        #canvas-container {
+            position: relative;
+            background: radial-gradient(circle at center, #1a1a2e 0%, #000000 100%);
+            overflow: hidden; 
+        }
+        canvas {
+            display: block;
+            position: absolute; 
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body class="flex flex-col md:flex-row h-screen w-screen overflow-hidden">
+
+    <!-- Sidebar / Controls -->
+    <div class="w-full h-[35%] md:w-80 md:h-full flex flex-col border-b md:border-b-0 md:border-r border-[#0ff] shadow-[0_1px_15px_#0ff] md:shadow-[1px_0_15px_#0ff] bg-black/90 p-3 md:p-5 z-20">
+        <h1 class="text-2xl md:text-3xl font-bold text-center mb-3 md:mb-6 neon-text-blue font-['Jua']">네온 레이스</h1>
+        
+        <div class="flex-1 overflow-y-auto pr-2 mb-2 md:mb-4 flex flex-col gap-2 md:gap-4">
+            <!-- Manual Input -->
+            <div class="flex flex-col gap-1 md:gap-2">
+                <label class="text-xs md:text-sm text-gray-300">이름 직접 입력 (엔터로 구분)</label>
+                <textarea id="manual-names" rows="2" class="w-full bg-[#111] text-white p-2 text-sm rounded neon-border focus:outline-none resize-none md:rows-6" placeholder="홍길동&#10;이순신"></textarea>
+                <button id="btn-add-manual" class="neon-button py-2 text-sm md:text-base rounded font-bold">참가자 추가</button>
+            </div>
+
+            <div class="border-b border-gray-700 my-2"></div>
+
+            <!-- Participant List -->
+            <div class="flex justify-between items-center mb-1 md:mb-2">
+                <span class="font-bold text-sm md:text-base text-yellow-300">참가자 (<span id="participant-count">0</span>명)</span>
+                <button id="btn-clear" class="text-xs text-red-400 hover:text-red-300">초기화</button>
+            </div>
+            <div id="participant-list" class="flex flex-wrap gap-1 md:gap-2 mb-2">
+                <!-- Participants dynamically added here -->
+            </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex gap-2 mt-auto">
+            <button id="btn-start" class="neon-button-pink py-2 md:py-4 rounded-lg text-lg md:text-xl font-bold tracking-widest font-['Jua'] flex-1">레이스 시작!</button>
+            <button id="btn-stop" class="neon-button-red py-2 md:py-4 rounded-lg text-lg md:text-xl font-bold tracking-widest font-['Jua'] hidden w-1/3">중단</button>
+        </div>
+    </div>
+
+    <!-- Game Area -->
+    <div id="canvas-container" class="flex-1 h-[65%] md:h-full w-full relative">
+        <canvas id="game-canvas"></canvas>
+        
+        <!-- Leaderboard (부모 요소의 flex-1 제약을 풀고, 자식 요소에 직접 max-h를 부여하여 확실한 스크롤 보장) -->
+        <div id="leaderboard" class="absolute top-2 right-2 md:top-5 md:right-5 w-48 md:w-64 bg-black/80 border border-[#f0f] rounded-lg p-2 md:p-4 shadow-[0_0_15px_#f0f] hidden flex-col z-10">
+            <h2 class="text-xl md:text-2xl font-bold text-center mb-2 md:mb-4 neon-text-pink font-['Jua'] shrink-0">명예의 전당</h2>
+            
+            <!-- 리스트 영역 자체에 최대 높이(max-h)를 지정하여 이 영역 안에서 무조건 스크롤되게 만듦 -->
+            <div id="rankings" class="overflow-y-auto flex flex-col pr-1 md:pr-2 max-h-[50vh] md:max-h-[75vh] overscroll-contain">
+                <!-- Rankings will be added here -->
+            </div>
+        </div>
+
+        <!-- Start Overlay Message -->
+        <div id="start-overlay" class="absolute inset-0 flex items-center justify-center pointer-events-none p-4 text-center z-10">
+            <h2 class="text-2xl md:text-4xl neon-text-blue font-bold font-['Jua'] animate-pulse">참가자를 추가하고 시작하세요!</h2>
+        </div>
+    </div>
+
+    <script>
+        // --- State Management ---
+        let participants = [];
+        let rankings = [];
+        let isRunning = false;
+
+        // --- DOM Elements ---
+        const manualNamesInput = document.getElementById('manual-names');
+        const btnAddManual = document.getElementById('btn-add-manual');
+        const btnClear = document.getElementById('btn-clear');
+        const btnStart = document.getElementById('btn-start');
+        const btnStop = document.getElementById('btn-stop');
+        const participantListEl = document.getElementById('participant-list');
+        const participantCountEl = document.getElementById('participant-count');
+        const canvasContainer = document.getElementById('canvas-container');
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const leaderboard = document.getElementById('leaderboard');
+        const rankingsEl = document.getElementById('rankings');
+        const startOverlay = document.getElementById('start-overlay');
+
+        // --- Physics Engine (Matter.js) Setup ---
+        const Engine = Matter.Engine,
+              Bodies = Matter.Bodies,
+              Composite = Matter.Composite,
+              Events = Matter.Events;
+
+        let engine = null;
+        let staticBodies = [];
+        let ballBodies = [];
+        let cameraY = 0;
+        let spinners = []; 
+        const TRACK_HEIGHT = 4500;
+
+        // --- Resize Logic (Debounced) ---
+        let resizeTimeout;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimeout);
+            resizeTimeout = setTimeout(() => {
+                if (!canvasContainer) return;
+                const newWidth = canvasContainer.clientWidth;
+                const newHeight = canvasContainer.clientHeight;
+                if (newWidth > 0 && newHeight > 0 && (canvas.width !== newWidth || canvas.height !== newHeight)) {
+                    canvas.width = newWidth;
+                    canvas.height = newHeight;
+                    if (!isRunning) setupMap();
+                }
+            }, 250);
+        });
+
+        // --- Helper Functions ---
+        function getRandomNeonColor() {
+            const hue = Math.floor(Math.random() * 360);
+            return `hsl(${hue}, 100%, 60%)`;
+        }
+
+        function addParticipants(names) {
+            names.forEach(name => {
+                name = name.trim();
+                if (name && !participants.some(p => p.name === name)) {
+                    participants.push({
+                        id: 'p_' + Date.now() + Math.random(),
+                        name: name,
+                        color: getRandomNeonColor()
+                    });
+                }
+            });
+            updateParticipantUI();
+        }
+
+        function updateParticipantUI() {
+            participantCountEl.innerText = participants.length;
+            participantListEl.innerHTML = '';
+            participants.forEach(p => {
+                const tag = document.createElement('span');
+                tag.className = 'text-xs px-2 py-1 rounded border whitespace-nowrap';
+                tag.style.borderColor = p.color;
+                tag.style.color = p.color;
+                tag.style.boxShadow = `0 0 5px ${p.color}`;
+                tag.innerText = p.name;
+                participantListEl.appendChild(tag);
+            });
+            
+            if(participants.length > 0) {
+                startOverlay.style.display = 'none';
+            } else {
+                startOverlay.style.display = 'flex';
+                startOverlay.innerHTML = `<h2 class="text-2xl md:text-4xl neon-text-blue font-bold font-['Jua'] animate-pulse">참가자를 추가하고 레이스를 시작하세요!</h2>`;
+            }
+        }
+
+        // --- Event Listeners ---
+        btnAddManual.addEventListener('click', () => {
+            const names = manualNamesInput.value.split('\n');
+            addParticipants(names);
+            manualNamesInput.value = '';
+        });
+
+        btnClear.addEventListener('click', () => {
+            if(isRunning) return;
+            participants = [];
+            updateParticipantUI();
+            btnStart.innerText = "레이스 시작!";
+            btnStart.classList.remove('hidden');
+            btnStop.classList.add('hidden');
+            leaderboard.classList.add('hidden');
+            rankingsEl.innerHTML = '';
+            setupMap();
+        });
+
+        // --- Physics Map Setup ---
+        function setupMap() {
+            if (engine) {
+                Events.off(engine);
+                Matter.World.clear(engine.world);
+                Engine.clear(engine);
+            }
+            
+            engine = Engine.create();
+            
+            const isMobile = window.innerWidth < 768;
+            engine.gravity.y = isMobile ? 0.35 : 0.6; 
+
+            staticBodies = [];
+            ballBodies = [];
+            rankings = [];
+            spinners = [];
+            cameraY = 0;
+            
+            const width = canvas.width;
+            const height = canvas.height;
+            if (width === 0 || height === 0) return;
+
+            const wallOptions = { isStatic: true, render: { visible: false }, friction: 0, restitution: 0.2 };
+
+            // 경계 벽
+            staticBodies.push(Bodies.rectangle(-25, TRACK_HEIGHT/2, 50, TRACK_HEIGHT, wallOptions));
+            staticBodies.push(Bodies.rectangle(width + 25, TRACK_HEIGHT/2, 50, TRACK_HEIGHT, wallOptions));
+
+            // 안전 여백
+            const padX = 35;
+            const safeWidth = width - (padX * 2);
+
+            // 상단 깔때기
+            const gap = Math.max(120, width * 0.25); 
+            const funnelWallWidth = width * 0.9;
+            const leftCenter = (width / 2) - (gap / 2) - (funnelWallWidth / 2);
+            const rightCenter = (width / 2) + (gap / 2) + (funnelWallWidth / 2);
+
+            staticBodies.push(Bodies.rectangle(leftCenter, 150, funnelWallWidth, 25, { 
+                isStatic: true, angle: Math.PI / 6, label: 'wall', friction: 0
+            }));
+            staticBodies.push(Bodies.rectangle(rightCenter, 150, funnelWallWidth, 25, { 
+                isStatic: true, angle: -Math.PI / 6, label: 'wall', friction: 0
+            }));
+
+            // 무작위 장애물 생성
+            let yPos = 400;
+            let lastSide = 1;
+            
+            while (yPos < TRACK_HEIGHT - 600) {
+                // 벽에 붙은 공을 중앙으로 튕겨내는 기울어진 막대기(사이드 가이드)
+                if (Math.random() > 0.3) {
+                    staticBodies.push(Bodies.rectangle(padX + 15, yPos + 60, 70, 15, {
+                        isStatic: true, angle: Math.PI / 4, label: 'wall', friction: 0, restitution: 0.8
+                    }));
+                }
+                if (Math.random() > 0.3) {
+                    staticBodies.push(Bodies.rectangle(width - padX - 15, yPos + 120, 70, 15, {
+                        isStatic: true, angle: -Math.PI / 4, label: 'wall', friction: 0, restitution: 0.8
+                    }));
+                }
+
+                let type = Math.floor(Math.random() * 3);
+
+                if (type === 0) {
+                    // 핀 세트
+                    const spacingX = Math.max(50, Math.min(80, safeWidth / 7));
+                    const cols = Math.floor(safeWidth / spacingX);
+                    const offsetX = padX + (safeWidth - (cols * spacingX)) / 2 + spacingX/2;
+                    
+                    for (let col = 0; col < cols; col++) {
+                        const x = offsetX + col * spacingX + (Math.random() * 10 - 5);
+                        staticBodies.push(Bodies.circle(x, yPos, 8, {
+                            isStatic: true, restitution: 0.7, friction: 0, label: 'peg'
+                        }));
+                    }
+                    yPos += 150;
+                } else if (type === 1) {
+                    // 경사로 + 점프대
+                    lastSide *= -1;
+                    const side = lastSide; 
+                    const slopeWidth = safeWidth * 0.6;
+                    const centerX = side === 1 ? padX + slopeWidth/2 - 10 : width - padX - slopeWidth/2 + 10;
+                    
+                    staticBodies.push(Bodies.rectangle(centerX, yPos, slopeWidth, 20, {
+                        isStatic: true, angle: side * 0.22, label: 'wall', restitution: 0.6, friction: 0
+                    }));
+
+                    const padWidth = Math.max(90, safeWidth * 0.2);
+                    const jumpX = side === 1 ? width - padX - (padWidth/2 + 20) : padX + (padWidth/2 + 20);
+                    staticBodies.push(Bodies.rectangle(jumpX, yPos + 100, padWidth, 20, {
+                        isStatic: true, label: 'jump_pad', restitution: 1.3
+                    }));
+
+                    yPos += 250;
+                } else if (type === 2) {
+                    // 회전 장애물
+                    const spinnerCount = safeWidth < 500 ? 2 : 3;
+                    for (let i = 1; i <= spinnerCount; i++) {
+                        const spinnerX = padX + (safeWidth / (spinnerCount + 1)) * i;
+                        const spinnerSize = Math.max(70, safeWidth * 0.18);
+                        const spinner = Bodies.rectangle(spinnerX, yPos, spinnerSize, 18, {
+                            isStatic: true, label: 'spinner', angle: Math.random() * Math.PI
+                        });
+                        staticBodies.push(spinner);
+                        spinners.push({ body: spinner, speed: (i % 2 === 0 ? 0.07 : -0.07) });
+                    }
+                    yPos += 220;
+                }
+            }
+
+            // 하단 깔때기 (공을 모아줌)
+            staticBodies.push(Bodies.rectangle(padX, TRACK_HEIGHT - 350, 250, 20, {
+                isStatic: true, angle: Math.PI / 4, label: 'wall', friction: 0
+            }));
+            staticBodies.push(Bodies.rectangle(width - padX, TRACK_HEIGHT - 350, 250, 20, {
+                isStatic: true, angle: -Math.PI / 4, label: 'wall', friction: 0
+            }));
+
+            // 피니시 라인 (바닥보다 높은 공중에 위치한 센서)
+            staticBodies.push(Bodies.rectangle(width/2, TRACK_HEIGHT - 200, width, 40, {
+                isStatic: true, isSensor: true, label: 'finish_line'
+            }));
+
+            // 실제 물리적인 바닥 (결승선을 지난 공들이 쌓이는 곳)
+            staticBodies.push(Bodies.rectangle(width/2, TRACK_HEIGHT - 10, width, 80, {
+                isStatic: true, label: 'floor', restitution: 0.5
+            }));
+
+            Composite.add(engine.world, staticBodies);
+            Events.on(engine, 'collisionStart', handleCollisions);
+        }
+
+        function handleCollisions(event) {
+            const pairs = event.pairs;
+            pairs.forEach((pair) => {
+                let ball = null;
+                let other = null;
+
+                if (pair.bodyA.label === 'ball') { ball = pair.bodyA; other = pair.bodyB; }
+                else if (pair.bodyB.label === 'ball') { ball = pair.bodyB; other = pair.bodyA; }
+
+                if (ball && other) {
+                    if (other.label === 'finish_line' && !ball.isFinished) {
+                        // 결승선을 지날 때 등수만 기록하고 통과시킴
+                        ball.isFinished = true;
+                        
+                        const participant = participants.find(p => p.id === ball.participantId);
+                        if (participant) {
+                            rankings.push(participant);
+                            updateLeaderboardUI();
+                        }
+                    } else if (other.label === 'jump_pad') {
+                        Matter.Body.setVelocity(ball, { x: (Math.random() - 0.5) * 12, y: -22 });
+                    }
+                }
+            });
+        }
+
+        function updateLeaderboardUI() {
+            rankingsEl.innerHTML = '';
+            
+            // 참가자 수에 따른 글자/요소 크기 동적 조절 로직
+            const total = participants.length;
+            let paddingClass = 'p-2 md:p-3';
+            let nameSizeClass = 'text-sm md:text-base';
+            let rankSizeClass = 'text-sm md:text-base w-14 md:w-16';
+            let itemGapClass = 'gap-2 mb-2';
+
+            if (total >= 30) {
+                // 30명 이상: 콤팩트 모드
+                paddingClass = 'p-1';
+                nameSizeClass = 'text-[10px] md:text-xs';
+                rankSizeClass = 'text-[10px] md:text-xs w-10 md:w-12';
+                itemGapClass = 'gap-1 mb-1';
+            } else if (total >= 15) {
+                // 15명 이상: 조금 작은 모드
+                paddingClass = 'p-1.5 md:p-2';
+                nameSizeClass = 'text-[12px] md:text-sm';
+                rankSizeClass = 'text-[12px] md:text-sm w-12 md:w-14';
+                itemGapClass = 'gap-1.5 mb-1.5';
+            }
+
+            rankings.forEach((p, index) => {
+                const item = document.createElement('div');
+                item.className = `flex items-center ${itemGapClass} ${paddingClass} rounded bg-[#111] border w-full overflow-hidden shrink-0`;
+                item.style.borderColor = p.color;
+                item.style.boxShadow = `0 0 5px ${p.color}`;
+                
+                let rankTrophy = `${index + 1}등`;
+                if(index === 0) rankTrophy = '🥇 1등';
+                if(index === 1) rankTrophy = '🥈 2등';
+                if(index === 2) rankTrophy = '🥉 3등';
+
+                item.innerHTML = `
+                    <span class="font-bold ${rankSizeClass} whitespace-nowrap shrink-0" style="color: ${p.color}">${rankTrophy}</span>
+                    <span class="text-white font-bold ${nameSizeClass} truncate flex-1" title="${p.name}">${p.name}</span>
+                `;
+                rankingsEl.appendChild(item);
+            });
+            
+            // 추가 시 부드럽게 스크롤을 맨 아래로 즉각 이동
+            setTimeout(() => {
+                rankingsEl.scrollTop = rankingsEl.scrollHeight;
+            }, 10);
+            
+            if (rankings.length === participants.length && participants.length > 0) {
+                setTimeout(() => {
+                    isRunning = false;
+                    btnStart.innerText = "다시 하기";
+                    btnStart.classList.remove('hidden');
+                    btnStop.classList.add('hidden');
+                    startOverlay.style.display = 'flex';
+                    startOverlay.innerHTML = `<h2 class="text-2xl md:text-5xl font-bold font-['Jua']" style="color: #0f0; text-shadow: 0 0 20px #0f0;">레이스 종료!</h2>`;
+                }, 800);
+            }
+        }
+
+        function render() {
+            requestAnimationFrame(render);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (isRunning && engine) {
+                Engine.update(engine, 1000 / 60);
+                spinners.forEach(s => Matter.Body.setAngle(s.body, s.body.angle + s.speed));
+
+                // 공 멈춤 현상 해결: 속도가 극도로 낮으면 위로 살짝 튕겨줌 (Anti-Stuck)
+                ballBodies.forEach(ball => {
+                    if (!ball.isFinished) {
+                        if (Math.abs(ball.velocity.x) < 0.1 && Math.abs(ball.velocity.y) < 0.1) {
+                            Matter.Body.setVelocity(ball, {
+                                x: ball.velocity.x + (Math.random() - 0.5) * 4,
+                                y: ball.velocity.y - 3 
+                            });
+                        }
+                    }
+                });
+            }
+
+            let targetCameraY = 0;
+            if (isRunning && ballBodies.length > 0) {
+                let activeBalls = ballBodies.filter(b => !b.isFinished);
+                if (activeBalls.length > 0) {
+                    let maxY = Math.max(...activeBalls.map(b => b.position.y));
+                    targetCameraY = maxY - canvas.height * 0.55; 
+                } else {
+                    targetCameraY = TRACK_HEIGHT - canvas.height;
+                }
+            }
+            
+            cameraY += (targetCameraY - cameraY) * 0.08;
+            cameraY = Math.max(0, Math.min(cameraY, TRACK_HEIGHT - canvas.height));
+
+            ctx.save();
+            ctx.translate(0, -cameraY);
+
+            staticBodies.forEach(body => {
+                ctx.beginPath();
+                if (body.label === 'peg') {
+                    ctx.arc(body.position.x, body.position.y, body.circleRadius, 0, 2 * Math.PI);
+                    ctx.fillStyle = '#222';
+                    ctx.fill();
+                    ctx.strokeStyle = '#f0f';
+                    ctx.shadowColor = '#f0f';
+                    ctx.shadowBlur = 8;
+                } else {
+                    body.vertices.forEach((v, i) => i === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y));
+                    ctx.closePath();
+                    ctx.fillStyle = '#111';
+                    ctx.fill();
+                    
+                    if (body.label === 'wall') { 
+                        ctx.strokeStyle = '#0ff'; ctx.shadowColor = '#0ff'; ctx.shadowBlur = 12; 
+                    }
+                    else if (body.label === 'jump_pad') { 
+                        ctx.strokeStyle = '#fa0'; ctx.shadowColor = '#fa0'; ctx.shadowBlur = 12; 
+                    }
+                    else if (body.label === 'spinner') { 
+                        ctx.strokeStyle = '#00f'; ctx.shadowColor = '#00f'; ctx.shadowBlur = 12; 
+                    }
+                    else if (body.label === 'finish_line') { 
+                        ctx.strokeStyle = '#0f0'; ctx.shadowColor = '#0f0'; ctx.shadowBlur = 15; 
+                        ctx.fillStyle = 'rgba(0, 255, 0, 0.15)'; ctx.fill(); 
+                    }
+                    else if (body.label === 'floor') {
+                        ctx.strokeStyle = '#fff'; ctx.shadowColor = '#fff'; ctx.shadowBlur = 5;
+                    }
+                }
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.shadowBlur = 0;
+
+                if (body.label === 'jump_pad') {
+                    ctx.fillStyle = '#fa0'; ctx.font = 'bold 12px Orbit'; ctx.textAlign = 'center';
+                    ctx.fillText('JUMP', body.position.x, body.position.y + 5);
+                }
+                if (body.label === 'finish_line') {
+                    ctx.fillStyle = '#0f0'; ctx.font = 'bold 22px Jua'; ctx.textAlign = 'center';
+                    ctx.fillText('FINISH LINE', canvas.width/2, body.position.y + 7);
+                }
+            });
+
+            ballBodies.forEach(ball => {
+                const p = participants.find(part => part.id === ball.participantId);
+                if (!p) return;
+                const { x, y } = ball.position;
+                const r = ball.circleRadius;
+
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, 2 * Math.PI);
+                ctx.fillStyle = p.color;
+                ctx.shadowColor = p.color;
+                ctx.shadowBlur = 15;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+                
+                ctx.beginPath();
+                ctx.arc(x, y, r * 0.4, 0, 2 * Math.PI);
+                ctx.fillStyle = '#fff';
+                ctx.fill();
+
+                if (!ball.isFinished) {
+                    ctx.fillStyle = '#fff';
+                    ctx.font = 'bold 13px Orbit';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(p.name, x, y - r - 8);
+                }
+            });
+            ctx.restore();
+        }
+
+        btnStart.addEventListener('click', () => {
+            if (participants.length === 0) return alert("참가자를 추가해주세요!");
+            if (isRunning) return;
+
+            if (btnStart.innerText === "다시 하기") {
+                setupMap();
+                leaderboard.classList.add('hidden');
+                rankingsEl.innerHTML = '';
+            }
+
+            isRunning = true;
+            btnStart.classList.add('hidden'); 
+            btnStop.classList.remove('hidden'); 
+            startOverlay.style.display = 'none';
+            leaderboard.classList.remove('hidden');
+
+            const spawnX = canvas.width / 2;
+            participants.forEach((p, index) => {
+                const offsetX = (Math.random() - 0.5) * (canvas.width * 0.85);
+                const offsetY = -150 - (Math.random() * 200); 
+
+                const ball = Bodies.circle(spawnX + offsetX, offsetY, 11, {
+                    restitution: 0.75, friction: 0, density: 0.05, label: 'ball'
+                });
+                ball.participantId = p.id;
+                ball.isFinished = false;
+                ballBodies.push(ball);
+            });
+            Composite.add(engine.world, ballBodies);
+        });
+
+        btnStop.addEventListener('click', () => {
+            if (!isRunning) return;
+            isRunning = false;
+            btnStart.innerText = "다시 하기";
+            btnStart.classList.remove('hidden');
+            btnStop.classList.add('hidden');
+            startOverlay.style.display = 'flex';
+            startOverlay.innerHTML = `<h2 class="text-3xl md:text-5xl font-bold font-['Jua']" style="color: #f00; text-shadow: 0 0 20px #f00;">레이스 중단!</h2>`;
+        });
+
+        window.onload = () => {
+            canvas.width = canvasContainer.clientWidth;
+            canvas.height = canvasContainer.clientHeight;
+            setupMap();
+            requestAnimationFrame(render);
+        };
+    </script>
+</body>
+</html>
